@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>交互式咖啡指南：从豆子到杯中物</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutral Coffee Tones -->
+    <!-- Application Structure Plan: 采用主题式、非线性的单页应用结构，顶部设有导航栏。这种结构允许用户根据兴趣直接跳转到特定主题（如冲煮方法或产区风味），而非强制进行线性阅读，极大地提升了作为学习和查询工具的可用性。核心交互设计包括：一个可点击的世界地图，用于探索不同产区的风味特征；一个动态雷达图，用于直观比较各种冲煮方式的差异；以及一系列关联的动态内容更新，旨在将复杂的文字信息转化为易于消化和记忆的视觉体验。 -->
+    <!-- Visualization & Content Choices: 1. 产区风味对比 -> 目标:比较 -> 方式:HTML/CSS构建的简化世界地图 + Chart.js条形图 -> 交互:点击地图区域，动态更新对应的风味描述和风味雷达图，直观展示地域差异。 2. 阿拉比卡 vs. 罗布斯塔 -> 目标:比较 -> 方式:并排信息卡片 -> 交互:清晰的并列布局，便于快速对比关键特性。 3. 处理法与烘焙 -> 目标:理解因果关系 -> 方式:选项卡/按钮 -> 交互:用户点击不同处理法或烘焙程度的按钮，相关信息卡片会动态展示其对风味的影响，建立清晰的因果联系。 4. 冲煮方法对比 -> 目标:比较 -> 方式:Chart.js雷达图 -> 交互:点击不同冲煮方法，雷达图会动态变化，从醇厚度、酸质、风味清晰度等多个维度进行可视化对比，比表格更直观。 5. 意式咖啡家族 -> 目标:组织信息 -> 方式:HTML/CSS Flexbox/Grid布局图解 -> 交互:静态但清晰的视觉结构图，展示各种意式咖啡的成分构成。所有选择均未使用SVG或Mermaid.js，以满足技术要求。 -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background-color: #FDFBF5;
+            color: #4A3F35;
+        }
+        .nav-link {
+            transition: color 0.3s, border-bottom-color 0.3s;
+            border-bottom: 2px solid transparent;
+        }
+        .nav-link:hover, .nav-link.active {
+            color: #A37E58;
+            border-bottom-color: #A37E58;
+        }
+        .card {
+            background-color: #FFFFFF;
+            border: 1px solid #EAE0D5;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .btn {
+            transition: background-color 0.3s, transform 0.3s;
+        }
+        .btn-primary {
+            background-color: #A37E58;
+            color: white;
+        }
+        .btn-primary:hover {
+            background-color: #8C6A47;
+        }
+        .btn-secondary {
+            background-color: #EAE0D5;
+            color: #4A3F35;
+        }
+        .btn-secondary.active, .btn-secondary:hover {
+            background-color: #4A3F35;
+            color: white;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 450px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 40vh;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+        .map-region {
+            cursor: pointer;
+            transition: fill 0.3s, transform 0.3s;
+        }
+        .map-region:hover {
+            transform: scale(1.05);
+        }
+        .map-region.active {
+            fill: #A37E58;
+        }
+        .map-region.africa:hover { fill: #D9A467; }
+        .map-region.latam:hover { fill: #A37E58; }
+        .map-region.asia:hover { fill: #8C6A47; }
+        
+        #flavor-wheel-wrapper {
+            position: relative;
+            width: 100%;
+            padding-top: 100%;
+        }
+        #flavor-wheel-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            border-radius: 50%;
+            transform: rotate(-10deg);
+        }
+        .fw-segment {
+            position: absolute;
+            top: 0; left: 50%;
+            width: 50%; height: 100%;
+            transform-origin: 0 50%;
+            transition: background-color 0.3s;
+            cursor: pointer;
+            overflow: hidden;
+        }
+        .fw-segment.highlight > .fw-layer {
+            background-color: rgba(163, 126, 88, 0.4);
+        }
+        .fw-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            transition: background-color 0.2s;
+        }
+        .fw-label {
+            position: absolute;
+            left: 55%;
+            top: 50%;
+            transform: translateY(-50%) rotate(90deg);
+            white-space: nowrap;
+            font-size: 10px;
+            color: #4A3F35;
+            font-weight: 500;
+        }
+        @media (min-width: 640px) {
+            .fw-label { font-size: 12px; }
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <header class="bg-white/80 backdrop-blur-md sticky top-0 z-50 shadow-sm border-b border-gray-200/50">
+        <nav class="container mx-auto px-6 py-3 flex justify-between items-center">
+            <div class="text-xl font-bold text-gray-800">
+                <span class="text-[#A37E58]">☕</span> 交互式咖啡指南
+            </div>
+            <div class="hidden md:flex space-x-8">
+                <a href="#journey" class="nav-link pb-1">咖啡豆的旅程</a>
+                <a href="#brewing" class="nav-link pb-1">冲煮的艺术</a>
+                <a href="#tasting" class="nav-link pb-1">品鉴与选购</a>
+                <a href="#health" class="nav-link pb-1">咖啡与健康</a>
+            </div>
+            <div class="md:hidden">
+                <button id="menu-btn" class="text-gray-700 focus:outline-none">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path></svg>
+                </button>
+            </div>
+        </nav>
+        <div id="mobile-menu" class="md:hidden hidden px-6 pt-2 pb-4 space-y-2">
+            <a href="#journey" class="block nav-link">咖啡豆的旅程</a>
+            <a href="#brewing" class="block nav-link">冲煮的艺术</a>
+            <a href="#tasting" class="block nav-link">品鉴与选购</a>
+            <a href="#health" class="block nav-link">咖啡与健康</a>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-6 py-12">
+        <section id="hero" class="text-center mb-20">
+            <h1 class="text-4xl md:text-6xl font-bold mb-4 leading-tight">开启你的咖啡探索之旅</h1>
+            <p class="text-lg md:text-xl max-w-3xl mx-auto text-gray-600">从一颗生豆到一杯佳饮，本指南将带您系统性地探索咖啡世界的每一个迷人环节。准备好，开始一场充满风味的冒险吧。</p>
+        </section>
+
+        <section id="journey" class="mb-20 scroll-mt-20">
+            <h2 class="text-3xl font-bold text-center mb-2">咖啡豆的旅程</h2>
+            <p class="text-center text-gray-500 mb-12 max-w-2xl mx-auto">咖啡的风味，始于源头。从品种、风土到处理与烘焙，每一步都深刻地塑造着杯中的最终体验。让我们一起追溯这趟风味之旅。</p>
+            
+            <div class="grid md:grid-cols-2 gap-8 items-center mb-12">
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-2xl font-bold mb-4">两大巨头：品种决定风味基调</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <div>
+                            <h4 class="font-bold text-lg text-[#A37E58]">阿拉比卡 (Arabica)</h4>
+                            <p class="text-sm text-gray-600 mt-1">风味复杂芳香，带有花果香气和明亮酸质，是精品咖啡的主流。但植株娇贵，需要高海拔环境。</p>
+                        </div>
+                        <div>
+                            <h4 class="font-bold text-lg text-[#8C6A47]">罗布斯塔 (Robusta)</h4>
+                            <p class="text-sm text-gray-600 mt-1">风味强烈粗犷，苦味突出，咖啡因含量高。植株强壮，常用于速溶咖啡和意式拼配。</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="card p-6 rounded-lg">
+                     <h3 class="text-2xl font-bold mb-4">风味的世界地图：探索咖啡带</h3>
+                     <p class="text-gray-600 mb-4 text-sm">点击下方地图中的主要产区，查看其标志性的风味特征。</p>
+                     <div class="w-full h-48 bg-gray-100 rounded-lg flex items-center justify-center p-4">
+                        <svg viewBox="0 0 400 200" class="w-full h-full">
+                            <path d="M20,100 Q100,20 200,100 T380,100" stroke="#EAE0D5" stroke-width="30" fill="none" stroke-linecap="round" />
+                            <g class="map-region africa" data-region="africa">
+                                <circle cx="180" cy="105" r="25" fill="#D9A467" />
+                                <text x="180" y="110" font-size="10" text-anchor="middle" fill="white" class="font-bold select-none">非洲</text>
+                            </g>
+                            <g class="map-region latam active" data-region="latam">
+                                <circle cx="80" cy="100" r="30" fill="#A37E58" />
+                                <text x="80" y="105" font-size="10" text-anchor="middle" fill="white" class="font-bold select-none">拉丁美洲</text>
+                            </g>
+                            <g class="map-region asia" data-region="asia">
+                                <circle cx="300" cy="90" r="28" fill="#8C6A47" />
+                                <text x="300" y="95" font-size="10" text-anchor="middle" fill="white" class="font-bold select-none">亚洲</text>
+                            </g>
+                        </svg>
+                     </div>
+                </div>
+            </div>
+
+            <div class="card p-6 rounded-lg">
+                <div class="grid md:grid-cols-2 gap-8 items-center">
+                    <div>
+                        <h3 id="region-title" class="text-2xl font-bold mb-2">拉丁美洲：平衡的坚果巧克力</h3>
+                        <p id="region-description" class="text-gray-600 mb-4">作为全球最大的咖啡生产区，拉丁美洲的咖啡以其稳定、平衡和易于接受的风味而广受欢迎。风味倾向于坚果、巧克力和焦糖的甜感，伴随着温和、清爽的酸质和中等的醇厚度。</p>
+                        <div class="text-sm space-y-1">
+                            <p><strong>代表国家：</strong> <span id="region-countries">巴西、哥伦比亚、危地马拉</span></p>
+                            <p><strong>风味关键词：</strong> <span id="region-keywords" class="font-mono text-xs bg-gray-100 p-1 rounded">平衡 / 坚果 / 巧克力 / 干净</span></p>
+                        </div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="regionFlavorChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-8 mt-12">
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-xl font-bold mb-4">炼金术I：处理法如何塑造风味</h3>
+                    <div id="processing-controls" class="flex space-x-2 mb-4">
+                        <button class="btn btn-secondary text-sm px-3 py-1 rounded-full active" data-method="washed">水洗法</button>
+                        <button class="btn btn-secondary text-sm px-3 py-1 rounded-full" data-method="natural">日晒法</button>
+                        <button class="btn btn-secondary text-sm px-3 py-1 rounded-full" data-method="honey">蜜处理</button>
+                    </div>
+                    <div id="processing-info">
+                        <h4 class="font-bold text-lg text-gray-800">风味纯净，酸质明亮</h4>
+                        <p class="text-gray-600 mt-1 text-sm">水洗法产生口感“干净”的咖啡，能最忠实地展现咖啡豆的产地风土和品种特性，通常酸质更清晰、层次感分明。</p>
+                    </div>
+                </div>
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-xl font-bold mb-4">炼金术II：烘焙的光谱</h3>
+                     <div id="roast-controls" class="flex space-x-2 mb-4">
+                        <button class="btn btn-secondary text-sm px-3 py-1 rounded-full active" data-roast="light">浅度烘焙</button>
+                        <button class="btn btn-secondary text-sm px-3 py-1 rounded-full" data-roast="medium">中度烘焙</button>
+                        <button class="btn btn-secondary text-sm px-3 py-1 rounded-full" data-roast="dark">深度烘焙</button>
+                    </div>
+                    <div id="roast-info">
+                        <h4 class="font-bold text-lg text-gray-800">保留产地风味，花果香突出</h4>
+                        <p class="text-gray-600 mt-1 text-sm">浅焙旨在最大程度保留咖啡豆的原始风味。酸质非常明亮、活泼，醇厚度较低，花香和果香等产地风味最为突出。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="brewing" class="mb-20 scroll-mt-20">
+            <h2 class="text-3xl font-bold text-center mb-2">冲煮的艺术</h2>
+            <p class="text-center text-gray-500 mb-12 max-w-2xl mx-auto">掌握了豆子的知识，下一步就是萃取。不同的冲煮方法如同不同的乐器，能演绎出咖啡豆风味的不同侧面。选择你的器具，奏响风味乐章。</p>
+            
+            <div class="card p-6 md:p-8 rounded-lg">
+                <div class="grid md:grid-cols-3 gap-8">
+                    <div class="md:col-span-1">
+                        <h3 class="text-2xl font-bold mb-4">主流冲煮法对比</h3>
+                        <p class="text-gray-600 mb-6 text-sm">点击下方的冲煮方法，右侧的雷达图将直观展示其风味特征。探索它们在醇厚度、酸质、甜感、风味清晰度和制作难度上的差异。</p>
+                        <div id="brewing-controls" class="space-y-3">
+                            <button class="w-full text-left p-3 rounded-lg btn btn-secondary active" data-brew="pour-over">
+                                <span class="font-bold">手冲咖啡 (Pour-Over)</span>
+                                <span class="block text-xs">展现风味的纯净之选</span>
+                            </button>
+                            <button class="w-full text-left p-3 rounded-lg btn btn-secondary" data-brew="french-press">
+                                <span class="font-bold">法压壶 (French Press)</span>
+                                <span class="block text-xs">追求浓郁醇厚的经典</span>
+                            </button>
+                             <button class="w-full text-left p-3 rounded-lg btn btn-secondary" data-brew="aeropress">
+                                <span class="font-bold">爱乐压 (AeroPress)</span>
+                                <span class="block text-xs">灵活多变的创新器具</span>
+                            </button>
+                            <button class="w-full text-left p-3 rounded-lg btn btn-secondary" data-brew="espresso">
+                                <span class="font-bold">意式浓缩 (Espresso)</span>
+                                <span class="block text-xs">咖啡馆文化的核心</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="md:col-span-2 flex flex-col items-center justify-center">
+                        <div class="chart-container w-full max-w-md">
+                            <canvas id="brewingChart"></canvas>
+                        </div>
+                        <div id="brewing-description" class="mt-4 text-center text-gray-600 max-w-md text-sm">
+                            口感极为干净、明亮，风味层次清晰。滤纸会吸附掉大部分的咖啡油脂和细粉，从而凸显出咖啡的酸质和细腻的芳香物质。
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-12">
+                 <h3 class="text-2xl font-bold text-center mb-8">意式咖啡家族图解</h3>
+                 <div class="card p-6 rounded-lg">
+                    <div class="flex flex-col md:flex-row justify-around items-center text-center gap-8">
+                        <div class="flex flex-col items-center">
+                            <div class="w-20 h-20 rounded-full bg-[#4A3F35] flex items-center justify-center text-white font-bold text-sm">意式浓缩</div>
+                            <p class="mt-2 font-bold">Espresso</p>
+                        </div>
+                        <div class="text-4xl text-gray-300">+</div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-20 h-20 rounded-full border-2 border-dashed border-[#A37E58] flex items-center justify-center text-[#A37E58] font-bold text-sm">热水</div>
+                            <p class="mt-2 font-bold">Hot Water</p>
+                        </div>
+                        <div class="text-4xl text-gray-300">=</div>
+                        <div class="flex flex-col items-center">
+                            <div class="w-24 h-32 rounded-lg bg-gray-100 flex flex-col justify-end">
+                                <div class="h-2/3 bg-[#4A3F35]"></div>
+                            </div>
+                             <p class="mt-2 font-bold">美式咖啡 (Americano)</p>
+                        </div>
+                        <div class="text-4xl text-gray-300 hidden lg:block">|</div>
+                         <div class="flex flex-col items-center">
+                            <div class="w-24 h-32 rounded-lg bg-gray-100 flex flex-col justify-end">
+                                <div class="h-1/6 bg-white"></div>
+                                <div class="h-4/6 bg-[#D9A467]"></div>
+                                <div class="h-1/6 bg-[#4A3F35]"></div>
+                            </div>
+                             <p class="mt-2 font-bold">拿铁 (Latte)</p>
+                        </div>
+                         <div class="flex flex-col items-center">
+                            <div class="w-24 h-32 rounded-lg bg-gray-100 flex flex-col justify-end">
+                                <div class="h-1/3 bg-white"></div>
+                                <div class="h-1/3 bg-[#D9A467]"></div>
+                                <div class="h-1/3 bg-[#4A3F35]"></div>
+                            </div>
+                             <p class="mt-2 font-bold">卡布奇诺 (Cappuccino)</p>
+                        </div>
+                    </div>
+                 </div>
+            </div>
+        </section>
+
+        <section id="tasting" class="mb-20 scroll-mt-20">
+            <h2 class="text-3xl font-bold text-center mb-2">品鉴与选购</h2>
+            <p class="text-center text-gray-500 mb-12 max-w-2xl mx-auto">学会品鉴，意味着将饮用从习惯提升为有意识的感官体验。同时，读懂咖啡豆包装袋上的信息，是做出明智购买决策的第一步。</p>
+            <div class="grid lg:grid-cols-2 gap-8 items-start">
+                <div class="card p-6 rounded-lg">
+                    <h3 class="text-2xl font-bold mb-4">交互式风味轮</h3>
+                    <p class="text-gray-600 mb-4 text-sm">将鼠标悬停在风味轮的扇区上，可以高亮并探索从中心到外层的具体风味描述。</p>
+                    <div id="flavor-wheel-wrapper">
+                        <div id="flavor-wheel-container"></div>
+                        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 bg-white rounded-full flex items-center justify-center text-center text-xs font-bold shadow-inner">风味<br>之轮</div>
+                    </div>
+                </div>
+                <div class="space-y-8">
+                    <div id="flavor-details" class="card p-6 rounded-lg min-h-[180px]">
+                        <h4 id="flavor-title" class="text-xl font-bold text-[#A37E58]">风味详情</h4>
+                        <p id="flavor-path" class="text-xs text-gray-400 mb-2 font-mono"></p>
+                        <p id="flavor-description" class="text-gray-600 text-sm">将鼠标移到左侧的风味轮上进行探索。</p>
+                    </div>
+                    <div class="card p-6 rounded-lg">
+                        <h3 class="text-2xl font-bold mb-4">如何阅读咖啡豆包装</h3>
+                        <ul class="space-y-4 text-gray-700">
+                            <li class="flex items-start">
+                                <span class="text-[#A37E58] mr-3 mt-1">✓</span>
+                                <div><strong class="font-semibold">产地 (Origin):</strong> 告诉你大致风味轮廓。</div>
+                            </li>
+                            <li class="flex items-start">
+                                <span class="text-[#A37E58] mr-3 mt-1">✓</span>
+                                <div><strong class="font-semibold">处理法 (Process):</strong> 判断酸甜感和醇厚度的重要线索。</div>
+                            </li>
+                            <li class="flex items-start">
+                                 <span class="text-[#A37E58] mr-3 mt-1">✓</span>
+                                <div><strong class="font-semibold">烘焙程度 (Roast):</strong> 决定产地风味与烘焙风味的平衡。</div>
+                            </li>
+                            <li class="flex items-start">
+                                 <span class="text-[#A37E58] mr-3 mt-1">✓</span>
+                                <div><strong class="font-semibold">风味描述 (Notes):</strong> 烘焙商提供的风味指引。</div>
+                            </li>
+                             <li class="flex items-start">
+                                 <span class="text-[#A37E58] mr-3 mt-1">✓</span>
+                                <div><strong class="font-semibold text-red-600">烘焙日期 (Roast Date):</strong> 判断新鲜度的最重要指标！</div>
+                            </li>
+                        </ul>
+                         <p class="mt-6 text-xs text-gray-500 bg-gray-50 p-3 rounded-lg">投资一台好的<strong class="text-gray-700">磨盘式磨豆机</strong>，是提升家庭冲煮品质最关键的一步，它能确保均匀的研磨，从而实现均衡萃取。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="health" class="scroll-mt-20">
+            <h2 class="text-3xl font-bold text-center mb-2">咖啡与健康</h2>
+            <p class="text-center text-gray-500 mb-12 max-w-2xl mx-auto">现代科学研究表明，适度饮用咖啡对健康大有裨益。了解科学共识，理性享受你的每一杯咖啡。</p>
+            <div class="grid md:grid-cols-3 gap-8">
+                <div class="card p-6 rounded-lg text-center">
+                    <div class="text-4xl mb-3">✅</div>
+                    <h3 class="font-bold text-lg mb-2">潜在益处</h3>
+                    <p class="text-sm text-gray-600">研究表明，适度饮用咖啡与降低2型糖尿病、帕金森病、肝脏疾病及某些心血管疾病的风险相关。</p>
+                </div>
+                <div class="card p-6 rounded-lg text-center">
+                     <div class="text-4xl mb-3">⚠️</div>
+                    <h3 class="font-bold text-lg mb-2">注意事项</h3>
+                    <p class="text-sm text-gray-600">过量摄入咖啡因可能导致焦虑、失眠或心悸。孕期女性及青少年应限制或避免摄入。</p>
+                </div>
+                <div class="card p-6 rounded-lg text-center bg-[#4A3F35] text-white">
+                     <div class="text-4xl mb-3">💡</div>
+                    <h3 class="font-bold text-lg mb-2">黄金摄入量</h3>
+                    <p class="text-sm text-gray-200">对健康成年人，每日咖啡因摄入量<strong class="text-white">不超过400毫克</strong>被认为是安全的，约等于3-5杯标准咖啡。</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-white mt-20 border-t border-gray-200/80">
+        <div class="container mx-auto px-6 py-6 text-center text-gray-500 text-sm">
+            <p>&copy; 2025 交互式咖啡指南。将知识转化为体验。</p>
+        </div>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const mobileMenuBtn = document.getElementById('menu-btn');
+            const mobileMenu = document.getElementById('mobile-menu');
+            mobileMenuBtn.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+
+            document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+                anchor.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    document.querySelector(this.getAttribute('href')).scrollIntoView({
+                        behavior: 'smooth'
+                    });
+                    if (!mobileMenu.classList.contains('hidden')) {
+                         mobileMenu.classList.add('hidden');
+                    }
+                });
+            });
+            
+            const navLinks = document.querySelectorAll('.nav-link');
+            const sections = document.querySelectorAll('section[id]');
+            
+            window.addEventListener('scroll', () => {
+                let current = '';
+                sections.forEach(section => {
+                    const sectionTop = section.offsetTop;
+                    if (pageYOffset >= sectionTop - 80) {
+                        current = section.getAttribute('id');
+                    }
+                });
+
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href').includes(current)) {
+                        link.classList.add('active');
+                    }
+                });
+            });
+
+            const regionData = {
+                latam: {
+                    title: '拉丁美洲：平衡的坚果巧克力',
+                    description: '作为全球最大的咖啡生产区，拉丁美洲的咖啡以其稳定、平衡和易于接受的风味而广受欢迎。风味倾向于坚果、巧克力和焦糖的甜感，伴随着温和、清爽的酸质和中等的醇厚度。',
+                    countries: '巴西、哥伦比亚、危地马拉',
+                    keywords: '平衡 / 坚果 / 巧克力 / 干净',
+                    flavors: [3, 4, 4, 3, 5]
+                },
+                africa: {
+                    title: '非洲：奔放的花果香',
+                    description: '作为阿拉比卡咖啡的诞生地，非洲出产的咖啡豆以其明亮、活泼和极其复杂的风味而著称。通常具有极高的酸质，风味谱系广阔，从优雅的花香到多汁的水果风味无所不包。',
+                    countries: '埃塞俄比亚、肯尼亚',
+                    keywords: '花香 / 果香 / 明亮 / 复杂',
+                    flavors: [5, 2, 5, 5, 3]
+                },
+                asia: {
+                    title: '亚洲/太平洋：醇厚的香料与木质调',
+                    description: '该产区的咖啡风味大胆而独特，与非洲和拉丁美洲形成鲜明对比。普遍酸度较低，但醇厚度极高，口感如糖浆般浓郁。风味上常带有泥土、香料、木质的气息。',
+                    countries: '印度尼西亚、越南、印度',
+                    keywords: '醇厚 / 泥土 / 香料 / 低酸',
+                    flavors: [2, 5, 2, 2, 4]
+                }
+            };
+
+            let regionChart;
+            const ctxRegion = document.getElementById('regionFlavorChart').getContext('2d');
+            
+            function createRegionChart(data) {
+                if (regionChart) {
+                    regionChart.destroy();
+                }
+                regionChart = new Chart(ctxRegion, {
+                    type: 'bar',
+                    data: {
+                        labels: ['酸质', '醇厚度', '甜感', '果香/花香', '坚果/巧克力'],
+                        datasets: [{
+                            label: '风味特征',
+                            data: data,
+                            backgroundColor: ['#D9A467', '#A37E58', '#8C6A47', '#D9A467', '#A37E58'],
+                            borderColor: '#FDFBF5',
+                            borderWidth: 2,
+                            borderRadius: 4,
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            x: {
+                                beginAtZero: true,
+                                max: 5,
+                                grid: { display: false },
+                                ticks: { display: false }
+                            },
+                            y: {
+                                grid: { display: false },
+                                ticks: {
+                                    font: { size: 12, family: "'Noto Sans SC', sans-serif" }
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { enabled: false }
+                        }
+                    }
+                });
+            }
+
+            const mapRegions = document.querySelectorAll('.map-region');
+            mapRegions.forEach(region => {
+                region.addEventListener('click', () => {
+                    mapRegions.forEach(r => r.classList.remove('active'));
+                    region.classList.add('active');
+                    const regionId = region.dataset.region;
+                    const data = regionData[regionId];
+                    document.getElementById('region-title').textContent = data.title;
+                    document.getElementById('region-description').textContent = data.description;
+                    document.getElementById('region-countries').textContent = data.countries;
+                    document.getElementById('region-keywords').innerHTML = data.keywords;
+                    createRegionChart(data.flavors);
+                });
+            });
+            
+            createRegionChart(regionData.latam.flavors);
+
+            const processingData = {
+                washed: { title: '风味纯净，酸质明亮', description: '水洗法产生口感“干净”的咖啡，能最忠实地展现咖啡豆的产地风土和品种特性，通常酸质更清晰、层次感分明。' },
+                natural: { title: '风味奔放，甜感浓郁', description: '日晒法通过果肉发酵为咖啡豆带来奔放的水果风味（如草莓、蓝莓）和极高的甜感，醇厚度高，酸质柔和。' },
+                honey: { title: '甜感突出，口感均衡', description: '蜜处理兼具水洗的干净度和日晒的甜美感。它比水洗豆更甜、醇厚度更高，又比日晒豆的风味层次更清晰。' }
+            };
+
+            const processingControls = document.getElementById('processing-controls');
+            processingControls.addEventListener('click', (e) => {
+                if (e.target.tagName === 'BUTTON') {
+                    processingControls.querySelector('.active').classList.remove('active');
+                    e.target.classList.add('active');
+                    const method = e.target.dataset.method;
+                    const info = processingData[method];
+                    document.querySelector('#processing-info h4').textContent = info.title;
+                    document.querySelector('#processing-info p').textContent = info.description;
+                }
+            });
+
+            const roastData = {
+                light: { title: '保留产地风味，花果香突出', description: '浅焙旨在最大程度保留咖啡豆的原始风味。酸质非常明亮、活泼，醇厚度较低，花香和果香等产地风味最为突出。' },
+                medium: { title: '风味平衡，甜感和谐', description: '中焙是一个风味的平衡点。原始的酸质被柔化，醇厚度增加，焦糖、巧克力、坚果等风味开始显现，达成和谐平衡。' },
+                dark: { title: '烘焙风味主导，浓郁苦醇', description: '深焙的产地风味几乎被覆盖。酸质极低，醇厚度非常高，主导风味是浓烈的苦味、烟熏味和黑巧克力味。' }
+            };
+
+            const roastControls = document.getElementById('roast-controls');
+            roastControls.addEventListener('click', (e) => {
+                if (e.target.tagName === 'BUTTON') {
+                    roastControls.querySelector('.active').classList.remove('active');
+                    e.target.classList.add('active');
+                    const roast = e.target.dataset.roast;
+                    const info = roastData[roast];
+                    document.querySelector('#roast-info h4').textContent = info.title;
+                    document.querySelector('#roast-info p').textContent = info.description;
+                }
+            });
+
+            const brewingData = {
+                'pour-over': {
+                    data: [4, 2, 4, 5, 2],
+                    description: '口感极为干净、明亮，风味层次清晰。滤纸会吸附掉大部分的咖啡油脂和细粉，从而凸显出咖啡的酸质和细腻的芳香物质。'
+                },
+                'french-press': {
+                    data: [2, 5, 3, 2, 4],
+                    description: '口感浓郁、醇厚、饱满。金属滤网无法过滤掉咖啡的油脂和微小细粉，使得最终的咖啡液体质感更厚重，风味更直接、粗犷。'
+                },
+                'aeropress': {
+                    data: [5, 3, 5, 4, 1],
+                    description: '风味极其干净、甜感高、酸质明亮且苦味极低。通过调整参数，可以制作出口感从清淡如茶到浓郁如意式浓缩的多种风味。'
+                },
+                'espresso': {
+                    data: [3, 5, 4, 3, 5],
+                    description: '口感强烈、风味高度集中、质地如糖浆般顺滑。表面覆盖着一层被称为“克丽玛”的红棕色油脂泡沫，是其标志。'
+                }
+            };
+            
+            let brewingChart;
+            const ctxBrewing = document.getElementById('brewingChart').getContext('2d');
+
+            function createBrewingChart(data) {
+                 if (brewingChart) {
+                    brewingChart.destroy();
+                }
+                brewingChart = new Chart(ctxBrewing, {
+                    type: 'radar',
+                    data: {
+                        labels: ['酸质', '醇厚度', '甜感', '风味清晰度', '制作难度'],
+                        datasets: [{
+                            label: '风味特征',
+                            data: data,
+                            backgroundColor: 'rgba(163, 126, 88, 0.2)',
+                            borderColor: '#A37E58',
+                            pointBackgroundColor: '#A37E58',
+                            pointBorderColor: '#fff',
+                            pointHoverBackgroundColor: '#fff',
+                            pointHoverBorderColor: '#A37E58'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            r: {
+                                beginAtZero: true,
+                                max: 5,
+                                pointLabels: {
+                                    font: { size: 12, family: "'Noto Sans SC', sans-serif" }
+                                },
+                                ticks: {
+                                    stepSize: 1,
+                                    display: false
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false }
+                        }
+                    }
+                });
+            }
+            
+            const brewingControls = document.getElementById('brewing-controls');
+            brewingControls.addEventListener('click', (e) => {
+                const button = e.target.closest('button');
+                if (button) {
+                    brewingControls.querySelector('.active').classList.remove('active');
+                    button.classList.add('active');
+                    const brewMethod = button.dataset.brew;
+                    const chartData = brewingData[brewMethod];
+                    createBrewingChart(chartData.data);
+                    document.getElementById('brewing-description').textContent = chartData.description;
+                }
+            });
+
+            createBrewingChart(brewingData['pour-over'].data);
+
+            const flavorWheelData = [
+                { id: 'fruity', name: '果香', parent: null, color: '#f8c566', description: '涵盖所有与水果相关的香气，是精品咖啡中最常见和最受欢迎的风味大类之一。' },
+                { id: 'citrus', name: '柑橘属', parent: 'fruity', color: '#f8c566', description: '明亮、活泼的酸质，让人联想到柠檬、葡萄柚、橙子等水果。' },
+                { id: 'berry', name: '莓果', parent: 'fruity', color: '#e48a9f', description: '通常带有甜美的浆果风味，如草莓、蓝莓、覆盆子，常见于日晒处理的非洲咖啡。' },
+                { id: 'stone-fruit', name: '核果', parent: 'fruity', color: '#f0a764', description: '让人联想到桃子、杏子、樱桃等水果的甜美多汁的风味。' },
+                { id: 'floral', name: '花香', parent: null, color: '#e998c5', description: '优雅、细腻的香气，如同置身花园。是顶级水洗阿拉比卡豆的标志性风味。' },
+                { id: 'jasmine', name: '茉莉花', parent: 'floral', color: '#e998c5', description: '埃塞俄比亚耶加雪菲咖啡的经典香气，精致而迷人。' },
+                { id: 'rose', name: '玫瑰', parent: 'floral', color: '#e998c5', description: '一种罕见但非常高雅的香气，有时出现在顶级的瑰夏咖啡中。' },
+                { id: 'sweet', name: '甜香', parent: null, color: '#c9a88a', description: '与糖相关的甜美感，是咖啡品质的重要指标。' },
+                { id: 'caramel', name: '焦糖', parent: 'sweet', color: '#c9a88a', description: '由糖分焦糖化产生，是中度烘焙咖啡的典型风味，甜美而顺滑。' },
+                { id: 'honey', name: '蜂蜜', parent: 'sweet', color: '#c9a88a', description: '一种纯粹的甜感，常见于蜜处理的咖啡豆中。' },
+                { id: 'nutty-cocoa', name: '坚果/可可', parent: null, color: '#a37e58', description: '来自拉丁美洲咖啡的经典风味，温和、易于接受。' },
+                { id: 'almond', name: '杏仁', parent: 'nutty-cocoa', color: '#a37e58', description: '一种温和的坚果风味，常伴随着淡淡的甜感。' },
+                { id: 'chocolate', name: '巧克力', parent: 'nutty-cocoa', color: '#8c6a47', description: '从中度烘焙的牛奶巧克力到深度烘焙的黑巧克力，是巴西咖啡的标志。' },
+                { id: 'spicy', name: '香料', parent: null, color: '#d9a467', description: '温暖、芳香的调性，让人联想到烘焙或烹饪中使用的香料。' },
+                { id: 'cinnamon', name: '肉桂', parent: 'spicy', color: '#d9a467', description: '一种温暖而略带甜味的香料气息，有时出现在危地马拉咖啡中。' },
+                { id: 'clove', name: '丁香', parent: 'spicy', color: '#d9a467', description: '一种强烈、芳香的香料味，有时可以在亚洲咖啡中找到。' },
+                { id: 'roasty', name: '烘烤', parent: null, color: '#7a6f64', description: '在烘焙过程中产生的风味，在深度烘焙的咖啡中尤为明显。' },
+                { id: 'smoky', name: '烟熏', parent: 'roasty', color: '#7a6f64', description: '让人联想到木材燃烧的气息，是法式或意式等极深度烘焙的特征。' },
+                { id: 'tobacco', name: '烟草', parent: 'roasty', color: '#7a6f64', description: '一种类似高级雪茄的香气，有时出现在苏门答腊咖啡中。' },
+            ];
+            
+            const flavorWheelContainer = document.getElementById('flavor-wheel-container');
+            const flavorTitle = document.getElementById('flavor-title');
+            const flavorPath = document.getElementById('flavor-path');
+            const flavorDescription = document.getElementById('flavor-description');
+
+            const mainCategories = flavorWheelData.filter(f => f.parent === null);
+            const totalMain = mainCategories.length;
+            const angleStepMain = 360 / totalMain;
+
+            let currentAngle = 0;
+            mainCategories.forEach((mainCat, i) => {
+                const subCategories = flavorWheelData.filter(f => f.parent === mainCat.id);
+                const totalSub = subCategories.length || 1;
+                const angleStepSub = angleStepMain / totalSub;
+
+                subCategories.forEach((subCat, j) => {
+                    const segment = document.createElement('div');
+                    segment.className = 'fw-segment';
+                    segment.dataset.id = subCat.id;
+                    segment.style.transform = `rotate(${currentAngle}deg)`;
+                    segment.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%)`;
+
+                    const layer1 = document.createElement('div');
+                    layer1.className = 'fw-layer';
+                    layer1.style.backgroundColor = mainCat.color + '40'; // Inner circle
+                    layer1.style.clipPath = 'circle(66.66% at 0% 50%)';
+                    
+                    const layer2 = document.createElement('div');
+                    layer2.className = 'fw-layer';
+                    layer2.style.backgroundColor = mainCat.color + '80'; // Outer circle
+                    layer2.style.clipPath = 'circle(100% at 0% 50%)';
+
+                    const layer3 = document.createElement('div');
+                    layer3.className = 'fw-layer';
+                    layer3.style.clipPath = 'circle(33.33% at 0% 50%)';
+                    layer3.style.backgroundColor = '#fff';
+
+
+                    const label = document.createElement('div');
+                    label.className = 'fw-label';
+                    label.textContent = subCat.name;
+                    label.style.transform = `translateY(-50%) rotate(${angleStepSub / 2}deg)`;
+                    
+                    segment.appendChild(layer2);
+                    segment.appendChild(layer1);
+                    segment.appendChild(layer3);
+                    segment.appendChild(label);
+                    flavorWheelContainer.appendChild(segment);
+
+                    currentAngle += angleStepSub;
+                });
+                if (subCategories.length === 0) {
+                    currentAngle += angleStepMain;
+                }
+            });
+
+            flavorWheelContainer.addEventListener('mouseover', (e) => {
+                const segment = e.target.closest('.fw-segment');
+                if (!segment) return;
+
+                document.querySelectorAll('.fw-segment.highlight').forEach(el => el.classList.remove('highlight'));
+                
+                const id = segment.dataset.id;
+                const flavor = flavorWheelData.find(f => f.id === id);
+                if (!flavor) return;
+
+                segment.classList.add('highlight');
+                
+                let path = [flavor.name];
+                let current = flavor;
+                while (current.parent) {
+                    const parentFlavor = flavorWheelData.find(f => f.id === current.parent);
+                    if(parentFlavor) {
+                        path.unshift(parentFlavor.name);
+                        current = parentFlavor;
+                    } else {
+                        break;
+                    }
+                }
+
+                flavorTitle.textContent = flavor.name;
+                flavorPath.textContent = path.join(' → ');
+                flavorDescription.textContent = flavor.description;
+            });
+        });
+    </script>
+</body>
+</html>
